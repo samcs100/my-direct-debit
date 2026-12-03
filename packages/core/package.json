@@ -1,0 +1,9 @@
+{
+  "name": "@mdd/core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Domain logic and guarded AI pipeline for My Direct Debits (synthetic data only).",
+  "exports": { ".": "./src/index.ts", "./testing": "./src/testing/fake-model.ts" },
+  "scripts": { "test": "node --test test/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

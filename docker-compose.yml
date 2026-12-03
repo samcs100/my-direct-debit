@@ -1,0 +1,33 @@
+# docker compose up --build            -> app on http://localhost:8080 (rules only, demo settings)
+# MODEL_PROVIDER=mock ALLOW_MOCK_MODEL=true docker compose up --build    -> scripted AI stand-in
+# docker compose --profile local-ai up -> also starts Ollama; set MODEL_PROVIDER=openai-compatible,
+#                                         OPENAI_BASE_URL=http://ollama:11434/v1 and OPENAI_MODEL to a model you pulled.
+services:
+  app:
+    build: .
+    image: my-direct-debits:local
+    ports: ["8080:8080"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      ALLOW_ANONYMOUS_DEMO: ${ALLOW_ANONYMOUS_DEMO:-true}
+      ALLOW_CLOCK_OVERRIDE: ${ALLOW_CLOCK_OVERRIDE:-true}
+      DEMO_FEATURES: ${DEMO_FEATURES:-true}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-none}
+      ALLOW_MOCK_MODEL: ${ALLOW_MOCK_MODEL:-false}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  ollama:
+    profiles: [local-ai]
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}   # pin a version you have tested
+    volumes: [ollama:/root/.ollama]
+    restart: unless-stopped
+
+volumes:
+  ollama: {}

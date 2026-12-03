@@ -1,100 +1,107 @@
-# My Direct Debits
+# My Direct Debits — AI Debit Investigator
 
-A local proof of concept for understanding and managing fictional direct debits. All data is synthetic, all changes are held in temporary memory, and **no money moves**. Predictions are estimates, not creditor notifications. This is not a bank integration or production application.
+> Two days before every direct debit, the customer sees the amount and can **skip it with one tap** (like UPI AutoPay). An AI reads the letters and payment descriptions behind each debit — cancellations, price changes, yearly bills — decides whether the debit is **expected**, and **quotes the sentence that proves it**. The AI never sees names or account numbers and can never move money.
 
-## Requirements
+**Synthetic data only.** A fictional customer and fictional companies. No real account, no real payments.
 
-- Node.js 22.18 or newer (22.23.4 recommended) and npm
-- VS Code or another editor
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
-## Run locally
+---
 
-1. Open this folder in VS Code.
-2. In the integrated terminal run `npm ci --ignore-scripts`.
-3. Run `npm run dev` and open http://127.0.0.1:5173.
-4. Use Ctrl+C in the terminal to stop both services.
+## The problem
 
-The app has an offline browser fallback without the helper: template explanations and all simulated controls run in the browser. The helper runs only on 127.0.0.1:8787. No account, API key, database, or internet connection is needed after dependencies are installed. When the helper is running, changes and the activity log survive a browser reload but reset when the helper restarts or you choose Reset demo. Without the helper, changes remain in browser memory and reset on reload.
+Direct debits are convenient, but customers usually find out about a wrong one *after* the money has gone. The information to spot it is often already in their inbox: "your membership ends on 31 October", "your price changes on 1 November", "your yearly bill of €96,50 will be collected with November's payment". Nobody connects those letters to the payments, and simple rules can't read them:
 
-## Demo
+| Situation | Simple rules | With the AI |
+|---|---|---|
+| Gym collects after the membership was cancelled (normal amount) | Missed | **Caught**, quoting the cancellation email |
+| Energy debit twice the usual (it is the yearly settlement) | False alarm | **Cleared**: €118,00 + €96,50 = €214,50 |
+| Same invoice collected twice | Flagged | **Explained** (same invoice reference) |
+| New loan company whose letter tries to instruct the AI | Flagged as new | **Needs review**, manipulation flagged |
+| Phone plan price rises next month | Wrong amount in the notice | **New amount** in the 2-day notice |
 
-The demo clock starts on 12 November 2026. TelcoNext appears in the three-day heads-up, and four agreements need attention. Open Voltara, set a €130 limit and confirm; simulate the latest amount to see `REFUSED_OVER_LIMIT`. Open StreamBox and pause for 30 days to simulate `REFUSED_PAUSED`. Stopping is irreversible within the demo. The action log records confirmed changes only. Use Reset demo to start over.
+## Features
 
-The optional request field uses local deterministic rules. A request proposes an action, which must be confirmed. The AI input inspector displays the whitelisted data used for explanations; it contains no names, identifiers, account numbers or dates. Template mode sends nothing to a model.
+- **Pre-debit notices** — N days before each expected debit (default 2): amount, and *Allow* / *Skip this debit* / *Undo*. Skipping refuses only that one debit.
+- **AI investigation** — extracts facts from documents (Dutch and English), checks them in code, decides EXPECTED / UNEXPECTED / NEEDS_REVIEW with evidence quotes.
+- **Actions** — pause or stop future debits (state only; no money moves), with confirmation, idempotency keys and an audit trail.
+- **Transparency** — "How the AI decided" and "What the AI saw" (the exact tokenised payloads, demo mode).
+- **Scoreboard** — AI vs rules on synthetic ground truth (demo mode), plus `npm run eval` to measure any configured model.
 
-## Configuration
+## How the AI is kept safe
 
-Thresholds and demo windows are in `packages/core/src/types.ts` (`DEFAULT_CONFIG`); fictional fixtures and the initial clock are in `packages/core/src/fixtures.ts`. Restart the app after edits. The date picker is limited to 120 days around the initial demo date. Predictions use the provided 2026 holiday fixture; they are illustrative and are not maintained beyond it.
+1. **Pseudonymisation** — names, addresses, e-mail, phone, IBANs and reference numbers become tokens before any model call; tests assert that no private string is ever sent.
+2. **Quarantined extraction** — the model reads one untrusted document at a time and may only return typed facts in a strict schema.
+3. **Evidence or nothing** — every fact quote must appear verbatim in the document and contain the value; every verdict quote is re-checked.
+4. **Code does the arithmetic** — dates and amounts are compared by code, not by the model.
+5. **Injection scan** — documents with instructions aimed at AI are flagged to the customer.
+6. **Policy gate** — can only make a verdict *more* cautious (e.g. a manipulated document can never yield EXPECTED).
+7. **The AI only proposes** — every action needs the customer's confirmation. No model, or a failing model, falls back to rules only.
 
-Optional helper environment variables are listed in `.env.example`. Set them in your terminal before starting the helper; this project does not automatically load `.env` files. The default `LLM_MODE=template` is fully offline. To experiment with an approved local Ollama model, set `LLM_MODE=ollama`, `LLM_MODEL` and optionally `OLLAMA_URL` (localhost only); select Helper model in a detail panel. The helper sends only the inspector's structured input and validates the response before displaying it, falling back to the template on errors. This validation is heuristic and does not guarantee factual accuracy. No command text is sent to the model. Do not use real data.
+## Architecture
 
-PowerShell example:
-
-```powershell
-$env:LLM_MODE = 'ollama'
-$env:LLM_MODEL = 'your-approved-local-model'
-npm run dev
+```mermaid
+flowchart LR
+  B[Browser<br/>React app] -->|same origin /api/v1| A[API<br/>Fastify]
+  A --> C[Core<br/>rules · notices · AI pipeline · gate]
+  A --> D[(DataSource port<br/>synthetic)]
+  A --> S[(StateStore port<br/>memory)]
+  C -.->|tokens only| M{{Model provider<br/>Azure OpenAI · OpenAI-compatible/Ollama · Anthropic · none}}
 ```
 
-## Checks
+| Path | What |
+|---|---|
+| `packages/core` | Domain logic and the guarded AI pipeline (framework-free TypeScript) |
+| `apps/api` | Fastify API: config validation, auth (none/OIDC), providers, routes, security headers, rate limits, audit |
+| `apps/web` | React + Vite single-page app, served by the API in production |
+| `scripts/check-synthetic.ts` | Guard: fake IBANs only, and no real bank/employer names in the repo |
 
-- `npm test` — core and helper tests
-- `npm run check:synthetic` — fixture checks
-- `npm run build` — TypeScript check and production build
-- `npm run preview` — preview the built web app (start `npm run dev:helper` separately for helper features)
+More: [docs/architecture.md](docs/architecture.md) · [docs/configuration.md](docs/configuration.md) · [docs/security.md](docs/security.md) · [OpenAPI](apps/api/openapi.json)
 
-## GitHub
+## Quick start
 
-Review the contents and your organisation's IP rules before sharing. A private repository is recommended for the hackathon. Create an empty repository on GitHub, then from this folder run:
+Requires Node.js ≥ 22.18.
 
-```powershell
-git init
-git add .
-git commit -m "Add direct debits proof of concept"
-git branch -M main
-git remote add origin <your-repository-url>
-git push -u origin main
+```bash
+npm ci
+npm run build
+# demo settings: synthetic data, movable demo date, scripted stand-in model
+NODE_ENV=production ALLOW_ANONYMOUS_DEMO=true ALLOW_CLOCK_OVERRIDE=true DEMO_FEATURES=true \
+MODEL_PROVIDER=mock ALLOW_MOCK_MODEL=true WEB_DIST_DIR=apps/web/dist npm start
+# open http://localhost:8080
 ```
 
-Do not commit real customer data, credentials, or internal bank material. The fixture checks are limited and do not prove that names are unused by real businesses. Check names and the live banking experience before presenting any competitive claims. Compliance, accessibility audit, security review, production identity controls, and real payment integration are outside this PoC.
+Development (two terminals): `MODEL_PROVIDER=mock ALLOW_CLOCK_OVERRIDE=true DEMO_FEATURES=true npm run dev:api` and `npm run dev:web` (http://localhost:5173).
 
-## Browser and accessibility checks
+With Docker: `docker compose up --build` (see the comments in `docker-compose.yml` for the mock model and a local Ollama).
 
-Run `npm run build` followed by `npm run test:e2e`. By default the suite uses Microsoft Edge at its standard Windows path. On another machine set `PLAYWRIGHT_BROWSER_PATH` to a Chromium-based browser executable. The suite tests the overview, actions, audit, commands, offline fallback, keyboard interaction, narrow viewport, and local-only browser requests. It runs axe WCAG 2.0/2.1 A and AA checks on the overview, details and confirmation states. Automated checks and a keyboard journey do not replace a full manual accessibility audit with assistive technology.
+### Using a real model
 
-The helper model adapter also has automated tests using a simulated local model server. It verifies the exact structured input and fallback when output contains a link or invented amount. Model-output checks are heuristic and cannot prove correctness.
+Set one provider (details in [docs/configuration.md](docs/configuration.md)):
 
-**Future model decision:** No hackathon model has been approved yet. The provisional local evaluation model should be replaced with the organisers' approved model via `LLM_MODEL`; repeat the evaluation in both languages before using it for a demo. Keep template mode as the default until approval. Never use real customer data in this PoC.
-
-To evaluate a local model, install Ollama separately and download the candidate model. The local candidate installed on this computer is `qwen:1.8b`; it is **not hackathon-approved**, and Dutch quality must be reviewed. In one PowerShell terminal start Ollama, then start the helper:
-
-```powershell
-$env:LLM_MODE = 'ollama'
-$env:LLM_MODEL = 'qwen:1.8b' # TODO: replace with the model approved by the organisers
-$env:LLM_TIMEOUT_MS = '120000' # allow for a cold model on CPU
-npm run dev:helper
+```bash
+MODEL_PROVIDER=azure-openai AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com AZURE_OPENAI_DEPLOYMENT=<name> AZURE_OPENAI_API_KEY=...
+MODEL_PROVIDER=openai-compatible OPENAI_BASE_URL=http://localhost:11434/v1 OPENAI_MODEL=<local model>
+MODEL_PROVIDER=anthropic ANTHROPIC_MODEL=<model id> ANTHROPIC_API_KEY=...
 ```
 
-In another terminal run `npm run evaluate:model`. It tests all four flag types in English and Dutch and reports accepted text and fallback reasons. Review each result manually; passing the heuristic validator is not proof that the explanation is accurate. Repeat with the approved model and its configuration, record results and use template mode if it is unreliable.
+Then measure it before demoing: `npm run eval -w @mdd/api`. It prints accuracy against the synthetic ground truth, AI vs rules, manipulated-document results, private strings sent (must be 0) and latency, and fails if a guard is broken.
 
+## Tests
 
+| Command | Covers |
+|---|---|
+| `npm test` | Core (41), API (15, incl. OIDC, idempotency, rate limits, provider wire formats against a local stand-in server), web unit tests (5) |
+| `npm run test:e2e` | Playwright on the production build: notices, AI run, skip/undo, stop, phone width, security headers, no third-party requests |
+| `npm run check:synthetic` | Fake data only; no forbidden names |
+| `npm run eval -w @mdd/api` | Model scoreboard with the configured provider |
 
-## Try the local model on this computer
+## What is production-ready, and what is not yet
 
-The local model files are stored in `.local-model/` and are ignored by Git. Start the app and local model together from a VS Code terminal:
+**In place:** environment-validated config with production guards; OIDC JWT auth; strict input validation; CSP/HSTS and other security headers; rate limits; body-size limits; idempotent actions; audit trail; structured logs with secret redaction and no request/prompt bodies; health and readiness endpoints; graceful shutdown; provider timeouts, retry and fallback; OpenAPI; multi-stage non-root Docker image; CI with tests, e2e, secret scanning, dependency audit and an image smoke test; Dependabot.
 
-```powershell
-npm run dev:ai
-```
+**Still needed before real customers:** a real `DataSource` (mandates, collections, consented documents) and a database-backed `StateStore`; strong customer authentication for actions and a real refusal/limit integration with payment processing; push/e-mail notification channels; metrics and tracing; evaluation on a large, realistic dataset with the approved model; accessibility audit; data-protection impact assessment and model-risk review; legal review of skip/limit rules under the SEPA rulebook. The two-day amount is a **prediction** — a bank typically receives the actual collection about one working day before the due date.
 
-Open http://127.0.0.1:5173, open an agreement, and change **AI: Template** to **Helper model** in its detail panel. The source label shows `model` if the response passes the heuristic checks, or `template` with reasons if it is rejected. The first request can take longer while the model loads. Stop the services with Ctrl+C.
+## Licence
 
-This setup uses the provisional `qwen:1.8b` local model and a portable Ollama runtime. It is not approved by the organisers. Small local models can get facts or language wrong, and even the checks cannot guarantee correctness; review results and use template mode for the demo if the output is unreliable. Set `LLM_MODEL` before `npm run dev:ai` to change the model. The candidate and runtime are local-only and are not included when the repository is shared; set up Ollama and pull a model separately on another computer. See `scripts/start-local-ai.ps1` for the model setting and future approval comment.
-
-Local evaluation on 29 October 2026: `qwen:1.8b` generated responses for all eight cases, but 0/8 passed the finding and number checks, so all displayed the deterministic template. `qwen:0.5b` also passed 0/8 after the checks were tightened. This makes both models useful for testing the integration and fallback, but unsuitable for model-written demo explanations. The checks are heuristic; passing them would not itself establish factual accuracy. Evaluate a more capable, organiser-approved model before presenting model-written text.
-
-
-## In-memory backend
-
-The local helper serves fictional agreements and handles confirmed simulated actions, audit entries, simulation and reset through /api/demo. It also returns computed predictions and flags; the existing dashboard still computes its display locally from the shared core. The helper holds one shared demo state for all browser tabs and resets on restart. The demo clock remains in each browser. No database is used. If the helper is unavailable on load, the browser starts an independent offline demo; it does not synchronize offline changes to the helper.
-
+MIT — see [LICENSE](LICENSE). Not affiliated with, endorsed by or a product of any bank.

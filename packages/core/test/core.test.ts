@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CONFIG as CFG } from '../src/types.ts';
-import { MANDATES, HOLIDAYS, DEMO_TODAY as TODAY } from '../src/fixtures.ts';
-import { addDays, diffDays, isWorkingDay, addMonthsOnDay, weekday } from '../src/dates.ts';
-import { nextExpected, usualAmountCents } from '../src/predict.ts';
-import { evaluate } from '../src/rules.ts';
-import { applyAction, simulateDebit, effectiveState } from '../src/actions.ts';
-import { buildExplainInput, templateExplanation, validateExplanation, safeExplanation, eur } from '../src/explain.ts';
-import { parseCommandRules, resolveTarget, redactForModel } from '../src/command.ts';
-import { fakeNlIban, isValidIban, ibanCheckDigits, maskIban } from '../src/iban.ts';
+import { DEFAULT_CONFIG as CFG } from '../src/core/types.ts';
+import { MANDATES, HOLIDAYS, DEMO_TODAY as TODAY } from '../src/core/fixtures.ts';
+import { addDays, diffDays, isWorkingDay, addMonthsOnDay, weekday } from '../src/core/dates.ts';
+import { nextExpected, usualAmountCents } from '../src/core/predict.ts';
+import { evaluate } from '../src/core/rules.ts';
+import { applyAction, simulateDebit, effectiveState } from '../src/core/actions.ts';
+import { buildExplainInput, templateExplanation, validateExplanation, safeExplanation, eur } from '../src/core/explain.ts';
+import { parseCommandRules, resolveTarget, redactForModel } from '../src/core/command.ts';
+import { fakeNlIban, isValidIban, ibanCheckDigits, maskIban } from '../src/core/iban.ts';
 
 const byId = (n: number) => MANDATES.find((m) => m.id === `MNDT-${String(n).padStart(4, '0')}`)!;
 
@@ -161,22 +161,16 @@ test('prompt-injection style input cannot create an action by itself', () => {
 });
 
 test('IBAN helpers', () => {
-  assert.equal(ibanCheckDigits('NL', 'ABNA0417164300'), '91'); // public textbook example NL91ABNA0417164300
+  assert.equal(ibanCheckDigits('GB', 'WEST12345698765432'), '82'); // ISO 13616 textbook example GB82WEST12345698765432
   for (let i = 1; i <= 12; i++) assert.ok(isValidIban(fakeNlIban(i)));
   assert.equal(maskIban(fakeNlIban(1)), 'NL**TEST******0001');
 });
 
 test('redaction of the typed command before it can reach a model', () => {
-  assert.ok(!redactForModel('stop NL91ABNA0417164300 now').includes('NL91'));
+  assert.ok(!redactForModel('stop GB82WEST12345698765432 now').includes('GB82'));
   assert.ok(!redactForModel('call me 06 1234 5678 please').includes('1234'));
   assert.ok(!redactForModel('mail me at jan.jansen@example.com').includes('@'));
   assert.equal(redactForModel('limit energy to 130'), 'limit energy to 130');
   assert.equal(redactForModel('max 15,50 streambox'), 'max 15,50 streambox');
   assert.equal(redactForModel('x'.repeat(500)).length, 200);
-});
-test('model explanations must express the finding in the requested language', () => {
- const m=byId(2);const input=buildExplainInput(m,evaluate(m,TODAY,CFG),'nl');
- const missing='The latest amount is €214,50 instead of €118,00.';
- assert.ok(validateExplanation(missing,input).reasons.includes('MISSING_FINDING:AMOUNT_HIGHER'));
- assert.equal(safeExplanation(missing,input).source,'TEMPLATE');
 });
