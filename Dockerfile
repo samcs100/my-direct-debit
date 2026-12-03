@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ---- build: install everything, run the production builds ----
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
@@ -13,7 +13,7 @@ COPY apps apps
 RUN npm run build
 
 # ---- runtime: API runtime dependencies + built files only, non-root, read-only friendly ----
-FROM node:22-alpine AS runtime
+FROM node:25-alpine AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 WEB_DIST_DIR=/app/apps/web/dist
 WORKDIR /app
 COPY package.json package-lock.json ./
