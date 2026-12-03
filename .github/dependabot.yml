@@ -10,3 +10,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # stay on the Node.js LTS line; move majors deliberately
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Model evaluation with the scripted stand-in (guards: no private data sent, no manipulated document cleared)
+      - name: "Model evaluation with the scripted stand-in (guards: no private data sent, no manipulated document cleared)"
         run: npm run eval -w @mdd/api
         env: { MODEL_PROVIDER: mock }
       - run: npx playwright install --with-deps chromium
